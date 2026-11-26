@@ -1,7 +1,7 @@
 // TimeKeeper Service Worker
 // 目的: アプリ本体と同梱資産をキャッシュし、オフラインでも真っ白にならないようにする。
 // 注意: index.html や資産の内容を更新したら CACHE_VERSION を上げること（古いキャッシュが破棄される）。
-const CACHE_VERSION = "tk-light-test-v4";
+const CACHE_VERSION = "tk-light-test-v5";
 
 const PRECACHE_URLS = [
   "./",
@@ -36,7 +36,7 @@ self.addEventListener("install", (event) => {
     const cache = await caches.open(CACHE_VERSION);
     // 1件の取得失敗で全体を止めないよう、個別にキャッシュする
     await Promise.all(PRECACHE_URLS.map(async (url) => {
-      try { await cache.add(url); } catch (e) { /* 取れた分だけで成立させる */ }
+      try { const res = await fetch(url, { cache: "reload" }); if (res && (res.ok || res.type === "opaque")) await cache.put(url, res); } catch (e) { /* 取れた分だけで成立させる */ }
     }));
     await self.skipWaiting();
   })());
