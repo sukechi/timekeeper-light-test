@@ -3902,19 +3902,7 @@
               GPS {gpsOn ? "ON" : "OFF"}
             </button>
 
-            {/* 赤枠位置: メイン枠内・左下に#1ボタンを配置（LAP1ボタンと重ならず隙間を確保） */}
-            <button
-              onClick={() => setDiffMode(prev => !prev)}
-              className="absolute bottom-2 left-2.5 px-2.5 py-1 bg-surface border rounded-[6px] text-[10px] tracking-[1px] font-mono font-bold transition-all duration-150 flex items-center gap-1 z-20 no-drag active:scale-95"
-              style={{
-                borderColor: diffMode ? colors.amber : colors.border,
-                color: diffMode ? colors.amber : colors.muted
-              }}
-            >
-              <span className="w-[6px] h-[6px] rounded-full inline-block shrink-0 transition-all duration-150"
-                    style={{ background: colors.amber, boxShadow: diffMode ? `0 0 5px ${colors.amber}` : 'none' }} />
-              {diffMode ? "1→2" : "#1"}
-            </button>
+            {/* LAP1表示切替ボタンは LAP1 枠ヘッダー右上へ移設済み（LAP2のkm区間表示ボタンと同位置） */}
 
             <div 
               className="pt-[14px] pb-[4px] cursor-pointer"
@@ -4018,10 +4006,23 @@
 
           <div className="flex-1 min-h-0 flex gap-1.5 overflow-hidden">
             <div className="flex-1 min-h-0 bg-card border border-border rounded-xl overflow-hidden flex flex-col">
-              <div className="p-[4px_8px] border-b border-border/20 shrink-0">
+              <div className="p-[4px_8px] border-b border-border/20 shrink-0 flex items-center justify-between gap-1">
                 <div style={{ ...labelStyle, fontSize: 8 }}>
                   LAP1 <span className="opacity-50 tracking-[1px] font-normal">{diffMode ? "差分" : "分割"}</span>
                 </div>
+                <button
+                  onClick={() => setDiffMode(prev => !prev)}
+                  className="shrink-0 font-sans text-[8px] tracking-[0.5px] px-1.5 py-[2px] rounded-[6px] border cursor-pointer active:scale-95 flex items-center gap-1"
+                  style={{
+                    color: diffMode ? colors.amber : colors.muted,
+                    borderColor: diffMode ? colors.amber + "88" : "rgba(255,255,255,0.18)",
+                    background: diffMode ? colors.amber + "22" : "transparent"
+                  }}
+                >
+                  <span className="w-[5px] h-[5px] rounded-full inline-block shrink-0"
+                        style={{ background: colors.amber, boxShadow: diffMode ? `0 0 5px ${colors.amber}` : 'none' }} />
+                  {diffMode ? "1→2" : "#1"}
+                </button>
               </div>
               {laps.length === 0 ? (
                 <div className="flex-1 flex items-center justify-center text-grayCustom font-mono text-[10px] opacity-40 text-center px-2">
@@ -5351,7 +5352,7 @@
           >
             {/* 帯の左隅にバージョンラベルを小さく表示（帯の高さは変えない。スワイプ判定はゾーン内判定なのでラベル上からでも効く） */}
             <div className="shrink-0 pl-2 flex items-center">
-              <div className="text-[8px] leading-none whitespace-nowrap" style={{ color: colors.muted }}>v13+GPS・LAP2 v3</div>
+              <div className="text-[8px] leading-none whitespace-nowrap" style={{ color: colors.muted }}>v13+GPS・LAP2 v4</div>
             </div>
             <div className="flex-1 flex items-center justify-center">
               <div ref={tabStripInnerRef} className="flex items-center gap-[6px]">
