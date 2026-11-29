@@ -257,6 +257,67 @@
       return String(Math.round(m / 10) / 100);
     }
 
+    // TM定時自動開始: HH:MM から発火時刻（仮想時計＝実時計＋オフセットの epoch ms）を計算する。
+    // 指定時刻が既に過ぎていれば翌日の同時刻にする。
+    function computeScheduledAtMs(h, m, virtualNow) {
+      const d = new Date(virtualNow);
+      d.setHours(h, m, 0, 0);
+      let t = d.getTime();
+      if (t <= virtualNow) t += 24 * 3600 * 1000;
+      return t;
+    }
+
+    // TM定時自動開始: 発火時刻が仮想時計の「明日」かどうか
+    function isScheduleTomorrow(scheduledAt, virtualNow) {
+      const a = new Date(scheduledAt);
+      const b = new Date(virtualNow);
+      return a.getFullYear() !== b.getFullYear() || a.getMonth() !== b.getMonth() || a.getDate() !== b.getDate();
+    }
+
+    // TM定時自動開始: カード・モーダル表示用の「HH:MM」表記
+    function formatScheduleClock(scheduledAt) {
+      const d = new Date(scheduledAt);
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    // TM定時自動開始: 到来した予約を発火させる（純粋関数）。
+    // 発火したタイマーは既存の endAt 方式で開始し、予約は解除される（繰り返さない）。
+    // 発火が無ければ元の配列をそのまま返す。
+    function fireDueSchedules(timerList, virtualNow) {
+      let fired = false;
+      const next = timerList.map((t) => {
+        if (t.scheduledAt && !t.running && virtualNow >= t.scheduledAt) {
+          fired = true;
+          const remain = t.remaining > 0 ? t.remaining : t.totalMs;
+          return { ...t, running: true, done: false, endAt: virtualNow + remain, scheduledAt: null };
+        }
+        return t;
+      });
+      return fired ? next : timerList;
+    }
+
+    // TMタイマーセット: 現在の並びを保存用スナップショットにする（ラベル・時間・順序のみ）
+    function snapshotTimerSet(timerList) {
+      return timerList.map((t) => ({ label: t.label || "", totalMs: t.totalMs }));
+    }
+
+    // TMタイマーセット: 保存データから停止状態のタイマー並びを復元する
+    function restoreTimerSet(setTimers, idBase) {
+      if (!Array.isArray(setTimers)) return [];
+      return setTimers
+        .filter((s) => s && typeof s.totalMs === "number" && s.totalMs > 0)
+        .map((s, i) => ({
+          id: idBase + i * 1000 + Math.floor(Math.random() * 1000),
+          label: s.label || "",
+          totalMs: s.totalMs,
+          remaining: s.totalMs,
+          running: false,
+          done: false,
+          endAt: null,
+          scheduledAt: null
+        }));
+    }
+
     function parseInputDigits(str) {
       if (!str) return null;
       const clean = str.trim();
@@ -1957,6 +2018,7 @@
       steal, 
       onOpenOutput, 
       onEditLabel,
+      onEditSchedule,
       refTimer,
       onToggleRef,
       timeOffset = 0
@@ -2193,6 +2255,25 @@
                     {isSelfRef ? "★基準" : "REF"}
                   </button>
 
+                  {!timer.running && !timer.done && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onEditSchedule) onEditSchedule(timer);
+                      }}
+                      className="px-1.5 py-[1px] rounded text-[8px] font-sans font-bold tracking-tight shrink-0 border no-drag transition-colors active:scale-95"
+                      style={{
+                        background: timer.scheduledAt ? colors.amber : 'transparent',
+                        color: timer.scheduledAt ? '#06060e' : colors.mutedLight,
+                        borderColor: timer.scheduledAt ? colors.amber : colors.border
+                      }}
+                    >
+                      {timer.scheduledAt
+                        ? `⏰${isScheduleTomorrow(timer.scheduledAt, virtualNow) ? "明日" : ""}${formatScheduleClock(timer.scheduledAt)}`
+                        : "⏰定時"}
+                    </button>
+                  )}
+
                   <div className="font-sans text-[15px] font-bold text-whiteCustom leading-tight overflow-hidden text-ellipsis whitespace-nowrap flex-1">
                     {displayLabel}
                   </div>
@@ -2231,7 +2312,7 @@
                   onClick={(e) => {
                     e.stopPropagation();
                     if (timer.running) return;
-                    onUpdate({ ...timer, running: false, remaining: timer.totalMs, done: false });
+                    onUpdate({ ...timer, running: false, remaining: timer.totalMs, done: false, scheduledAt: null });
                   }}
                   disabled={timer.running}
                   className="w-full h-[24px] p-0 bg-surface border border-border rounded-[8px] text-mutedCustom text-[13px] font-sans flex items-center justify-center disabled:opacity-25"
@@ -2247,7 +2328,7 @@
                       // 再開の瞬間の実時刻を取り直してから endAt を計算する
                       const freshNow = Date.now() + timeOffset;
                       const limit = freshNow + (timer.remaining > 0 ? timer.remaining : timer.totalMs);
-                      onUpdate({ ...timer, running: true, endAt: limit, done: false });
+                      onUpdate({ ...timer, running: true, endAt: limit, done: false, scheduledAt: null });
                     }}
                     className="w-full h-[37px] bg-blueGlow border border-blueCustom rounded-lg text-blueCustom text-[11px] font-sans font-bold tracking-[1px] cursor-pointer flex items-center justify-center"
                   >
@@ -2366,6 +2447,20 @@
       const [wordEditTarget, setWordEditTarget] = useState(null);
       const [wordEditInput, setWordEditInput] = useState("");
 
+      // TM定時自動開始・タイマーセット保存の状態
+      const [scheduleEditItem, setScheduleEditItem] = useState(null); // { id, timeStr }
+      const [setModalOpen, setSetModalOpen] = useState(false);
+      const [setNameInput, setSetNameInput] = useState("");
+      const [tmSets, setTmSets] = useState(() => {
+        try {
+          const saved = JSON.parse(localStorage.getItem("tk_tm_sets") || "null");
+          return Array.isArray(saved)
+            ? saved.filter(s => s && typeof s.name === "string" && Array.isArray(s.timers))
+            : [];
+        } catch(_) { return []; }
+      });
+      const scheduleInitRef = useRef(false);
+
       const scrollContainerRef = useRef(null);
       const tmWordModalInputRef = useRef(null);
       const tmPresetModalInputRef = useRef(null);
@@ -2384,7 +2479,27 @@
       const tmWordModalViewport = useKeyboardSafeViewport(wordEditTarget !== null);
 
       const isAnyTimerRunning = timers.some(t => t.running);
-      useLowPowerTrigger(isAnyTimerRunning ? "low" : "none");
+      const hasPendingSchedule = timers.some(t => t.scheduledAt && !t.running);
+      useLowPowerTrigger(isAnyTimerRunning || hasPendingSchedule ? "low" : "none");
+
+      // TM定時自動開始の判定（既存の再描画サイクルに乗せる）。
+      // 初回だけ、アプリを閉じている間に過ぎた予約を解除する
+      // （発火はアプリを開いている間だけ、という前提に合わせる）。
+      // 以後は再描画のたびに到来をチェックし、時刻に達したタイマーを開始する。
+      useEffect(() => {
+        if (!scheduleInitRef.current) {
+          scheduleInitRef.current = true;
+          const nowV = Date.now() + timeOffset;
+          if (timers.some(t => t.scheduledAt && nowV >= t.scheduledAt)) {
+            setTimers(prev => prev.map(t => (t.scheduledAt && (Date.now() + timeOffset) >= t.scheduledAt) ? { ...t, scheduledAt: null } : t));
+          }
+          return;
+        }
+        const nowV = Date.now() + timeOffset;
+        if (timers.some(t => t.scheduledAt && !t.running && nowV >= t.scheduledAt)) {
+          setTimers(prev => fireDueSchedules(prev, Date.now() + timeOffset));
+        }
+      });
 
       const [presets, setPresets] = useState(() => {
         try {
@@ -2590,6 +2705,61 @@
         setLabelEditItem(null);
       };
 
+      // ===== TM定時自動開始 =====
+      const handleSaveSchedule = () => {
+        if (!scheduleEditItem) return;
+        const parts = /^(\d{1,2}):(\d{2})$/.exec(scheduleEditItem.timeStr || "");
+        if (!parts) return;
+        const h = parseInt(parts[1], 10);
+        const m = parseInt(parts[2], 10);
+        if (h > 23 || m > 59) return;
+        const at = computeScheduledAtMs(h, m, Date.now() + timeOffset);
+        setTimers(prev => prev.map(t => t.id === scheduleEditItem.id ? { ...t, scheduledAt: at } : t));
+        setScheduleEditItem(null);
+      };
+
+      const handleClearSchedule = () => {
+        if (!scheduleEditItem) return;
+        setTimers(prev => prev.map(t => t.id === scheduleEditItem.id ? { ...t, scheduledAt: null } : t));
+        setScheduleEditItem(null);
+      };
+
+      // 設定モーダル内のプレビュー（入力時刻→発火予定。翌日扱いの判定つき）
+      const schedulePreview = (() => {
+        if (!scheduleEditItem) return null;
+        const parts = /^(\d{1,2}):(\d{2})$/.exec(scheduleEditItem.timeStr || "");
+        if (!parts) return null;
+        const h = parseInt(parts[1], 10);
+        const m = parseInt(parts[2], 10);
+        if (h > 23 || m > 59) return null;
+        const nowV = Date.now() + timeOffset;
+        const at = computeScheduledAtMs(h, m, nowV);
+        return { at, tomorrow: isScheduleTomorrow(at, nowV) };
+      })();
+
+      // ===== TMタイマーセット保存 =====
+      const persistTmSets = (next) => {
+        setTmSets(next);
+        try { localStorage.setItem("tk_tm_sets", JSON.stringify(next)); } catch(_) {}
+      };
+
+      const saveCurrentSet = () => {
+        if (timers.length === 0) return;
+        const name = setNameInput.trim() || `セット${tmSets.length + 1}`;
+        persistTmSets([...tmSets, { name, savedAt: Date.now(), timers: snapshotTimerSet(timers) }]);
+        setSetNameInput("");
+      };
+
+      const loadTimerSet = (entry) => {
+        setTimers(restoreTimerSet(entry.timers, Date.now()));
+        setRefTimerId(null);
+        setSetModalOpen(false);
+      };
+
+      const deleteTimerSet = (idx) => {
+        persistTmSets(tmSets.filter((_, i) => i !== idx));
+      };
+
       const openNewPresetDialog = () => {
         setPresetEditTarget(null);
         setPresetModalLabel(labelVal || "");
@@ -2763,6 +2933,14 @@
             >
               📷 キューシート読み取り <span className="opacity-60 font-normal">写真からタイマーを一括作成</span>
             </button>
+
+            {/* 7. タイマーセット保存・呼び出し */}
+            <button
+              onClick={() => setSetModalOpen(true)}
+              className="mt-1.5 w-full py-2 border border-dashed border-amberCustom/60 rounded-lg text-amberCustom text-[11px] font-sans font-bold cursor-pointer bg-amberCustom/5"
+            >
+              🗂 タイマーセット <span className="opacity-60 font-normal">今の並びを名前を付けて保存・呼び出し</span>
+            </button>
           </div>
 
           {/* 基準タイマー選択中インジケーター */}
@@ -2815,6 +2993,7 @@
                   onMoveDown={() => reorderTimers(idx, 1)}
                   onOpenOutput={onOpenOutput}
                   onEditLabel={(id, label) => setLabelEditItem({ id, label })}
+                  onEditSchedule={(timer) => setScheduleEditItem({ id: timer.id, timeStr: timer.scheduledAt ? formatScheduleClock(timer.scheduledAt) : "" })}
                 />
               ))
             )}
@@ -3014,6 +3193,141 @@
                     ✕
                   </button>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* 定時自動開始の設定モーダル */}
+          {scheduleEditItem && (
+            <div
+              className="fixed inset-0 z-[500] bg-black/90 backdrop-blur-[6px] flex items-start justify-center pt-[14vh] p-4"
+              onClick={() => setScheduleEditItem(null)}
+            >
+              <div
+                className="bg-card border border-border rounded-[20px] p-[18px] w-full max-w-[320px] shadow-2xl"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div style={{ ...labelStyle, marginBottom: 10 }}>⏰ 定時自動開始</div>
+                <input
+                  type="time"
+                  name="tm-schedule-time"
+                  value={scheduleEditItem.timeStr}
+                  onChange={(e) => setScheduleEditItem({ ...scheduleEditItem, timeStr: e.target.value })}
+                  className="bg-bg border border-amberCustom rounded-[10px] px-[12px] py-2 text-whiteCustom text-[20px] font-mono outline-none w-full box-border mb-2"
+                />
+                <div className="text-[11px] text-mutedLight font-sans leading-relaxed mb-3">
+                  {schedulePreview ? (
+                    <span>
+                      {schedulePreview.tomorrow ? "明日" : "本日"} {formatScheduleClock(schedulePreview.at)} に自動で開始します。
+                      {schedulePreview.tomorrow && <><br />※入力した時刻が過ぎているため、翌日扱いです。</>}
+                    </span>
+                  ) : (
+                    <span>開始したい時刻を入れてください。</span>
+                  )}
+                  <br />※アプリを開いている間だけ有効です。
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={handleSaveSchedule}
+                    disabled={!schedulePreview}
+                    className="flex-1 py-2.5 bg-amberCustom rounded-[10px] text-bg text-xs tracking-[1px] font-sans font-bold cursor-pointer border-none disabled:opacity-40"
+                  >
+                    ✓ 設定
+                  </button>
+                  {timers.find(t => t.id === scheduleEditItem.id)?.scheduledAt && (
+                    <button
+                      onClick={handleClearSchedule}
+                      className="py-2.5 px-3 bg-redCustom/20 border border-redCustom rounded-[10px] text-redCustom text-xs font-sans font-bold cursor-pointer"
+                    >
+                      解除
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setScheduleEditItem(null)}
+                    className="py-2.5 px-4 bg-surface border border-border rounded-[10px] text-mutedCustom text-xs font-sans cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* タイマーセット保存・呼び出しモーダル */}
+          {setModalOpen && (
+            <div
+              className="fixed inset-0 z-[500] bg-black/90 backdrop-blur-[6px] flex items-start justify-center pt-[10vh] p-4"
+              onClick={() => setSetModalOpen(false)}
+            >
+              <div
+                className="bg-card border border-border rounded-[20px] p-[18px] w-full max-w-[320px] shadow-2xl max-h-[78vh] overflow-y-auto"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div style={{ ...labelStyle, marginBottom: 10 }}>🗂 タイマーセット</div>
+                <div className="text-[10px] text-mutedCustom font-sans mb-1.5">
+                  今の並び（{timers.length}件）を名前を付けて保存
+                </div>
+                <div className="flex gap-1.5 mb-3">
+                  <input
+                    type="text"
+                    name="tm-set-name"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    data-form-type="other"
+                    data-lpignore="true"
+                    value={setNameInput}
+                    onChange={(e) => setSetNameInput(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && saveCurrentSet()}
+                    placeholder="セット名（例：午前ワイド）"
+                    className="flex-1 min-w-0 bg-bg border border-border rounded-lg p-[6px_8px] text-whiteCustom text-[13px] font-sans outline-none"
+                  />
+                  <button
+                    onClick={saveCurrentSet}
+                    disabled={timers.length === 0}
+                    className="px-3 py-1.5 rounded-lg text-xs font-sans font-bold cursor-pointer border-none shrink-0 bg-amberCustom text-bg disabled:opacity-40"
+                  >
+                    保存
+                  </button>
+                </div>
+                {tmSets.length === 0 ? (
+                  <div className="text-center py-3 text-mutedCustom font-sans text-[11px] border border-dashed border-border rounded-lg">
+                    保存されたセットはまだありません
+                  </div>
+                ) : (
+                  tmSets.map((s, idx) => (
+                    <div key={idx} className="flex items-center gap-1.5 border border-border rounded-lg px-2 py-1.5 mb-1.5">
+                      <div className="flex-1 min-w-0">
+                        <div className="font-sans text-[13px] font-bold text-whiteCustom truncate">{s.name}</div>
+                        <div className="text-[9px] text-mutedCustom font-sans truncate">
+                          {s.timers.length}件 ・ {s.timers.map(x => x.label || formatTime(x.totalMs)).join(" / ")}
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => loadTimerSet(s)}
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-sans font-bold cursor-pointer border border-amberCustom text-amberCustom bg-amberCustom/10 shrink-0"
+                      >
+                        呼出
+                      </button>
+                      <button
+                        onClick={() => deleteTimerSet(idx)}
+                        className="px-2 py-1.5 rounded-lg text-[11px] font-sans font-bold cursor-pointer border border-redCustom/60 text-redCustom shrink-0"
+                      >
+                        削除
+                      </button>
+                    </div>
+                  ))
+                )}
+                <div className="text-[9px] text-mutedCustom font-sans mt-1 mb-2">
+                  ※呼び出すと今の並びはそのセットに置き換わります（タイマーは停止状態で並びます）
+                </div>
+                <button
+                  onClick={() => setSetModalOpen(false)}
+                  className="w-full py-2.5 bg-surface border border-border rounded-[10px] text-mutedCustom text-xs font-sans cursor-pointer"
+                >
+                  ✕ 閉じる
+                </button>
               </div>
             </div>
           )}
@@ -4971,7 +5285,7 @@
                 onDoubleTap={() => setIsLandscape(true)}
                 blockUntilRef={blockClockUntilRef}
               />
-              <div className="text-[8px] leading-none pr-1" style={{ color: colors.muted }}>v13+GPS・LAP2 v2</div>
+              <div className="text-[8px] leading-none pr-1" style={{ color: colors.muted }}>v13+GPS・LAP2 v3</div>
             </div>
           </div>
 
