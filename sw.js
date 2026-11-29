@@ -1,42 +1,53 @@
-// TimeKeeper Service Worker
-// 目的: アプリ本体と同梱資産をキャッシュし、オフラインでも真っ白にならないようにする。
-// 注意: index.html や資産の内容を更新したら CACHE_VERSION を上げること（古いキャッシュが破棄される）。
-const CACHE_VERSION = "tk-light-test-v6";
+// TimeKeeper Service Worker（安全化版 / v13+GPS）
+// 方針（2026-11-27 障害調査報告書の SW 恒常ルールに準拠）:
+// - キャッシュ削除は自アプリ接頭辞「tk-」の旧版だけに限定。他アプリのキャッシュには触れない。
+// - fetch では全体検索（caches.match）を使わず、自キャッシュだけを見る。
+// - HTML（ナビゲーション）はネットワーク優先、取れたら自キャッシュに保存。静的アセットはキャッシュ優先。
+// - 核資産のプリキャッシュは all-or-nothing（1つでも取れなければ install を失敗させ、中途半端なキャッシュを作らない）。
+// 注意: SW の中身かプリキャッシュ対象を変えたら CACHE_VERSION を上げること。ただし版上げは最大1日1回まで。
+const CACHE_VERSION = "tk-lap2gps-v1";
+const CACHE_PREFIX = "tk-";
 
-const PRECACHE_URLS = [
+// 核資産（v13 の従来リストのうち同一オリジンのもの）: 全件そろうことが install 成功の条件
+const CORE_URLS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./icon-192.png",
   "./icon-512.png",
   "./apple-touch-icon.png",
-  "./styles.css",
-  "./app.js",
-  // 第2段: ライブラリとフォントをローカル同梱化（実行時の外部通信をゼロにする）
-  "./react.production.min.js",
-  "./react-dom.production.min.js",
-  "./sortable.min.js",
-  "./fonts.css",
-  "./J7aHnp1uDWRBEqV98dVQztYldFcLowEFA87Heg.woff2",
-  "./LDI2apCSOBg7S-QT7pa8FvOleefkkbIxyyg.woff2",
-  "./LDI2apCSOBg7S-QT7pa8FvOqeefkkbIxyyg.woff2",
-  "./LDI2apCSOBg7S-QT7pa8FvOreefkkbIx.woff2",
-  "./LDI2apCSOBg7S-QT7pbYF_OleefkkbIxyyg.woff2",
-  "./LDI2apCSOBg7S-QT7pbYF_OqeefkkbIxyyg.woff2",
-  "./LDI2apCSOBg7S-QT7pbYF_OreefkkbIx.woff2",
-  "./LDIxapCSOBg7S-QT7p4GM-aGW-rOq7s.woff2",
-  "./LDIxapCSOBg7S-QT7p4HM-aGW-rO.woff2",
-  "./LDIxapCSOBg7S-QT7p4JM-aGW-rOq7s.woff2",
-  // OCRライブラリのみ従来通りCDN（キューシート読み取り使用時に遅延ロードされる設計のため）
-  "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"
+];
+
+// 周辺資産（CDN）: ベストエフォート。取れた分だけ入れる（失敗しても install は成功させる）
+const OPTIONAL_URLS = [
+  "https://cdn.tailwindcss.com",
+  "https://unpkg.com/react@18/umd/react.production.min.js",
+  "https://unpkg.com/react-dom@18/umd/react-dom.production.min.js",
+  "https://unpkg.com/@babel/standalone/babel.min.js",
+  "https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js",
+  "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js",
+  "https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap"
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_VERSION);
-    // 1件の取得失敗で全体を止めないよう、個別にキャッシュする
-    await Promise.all(PRECACHE_URLS.map(async (url) => {
-      try { const res = await fetch(url, { cache: "reload" }); if (res && (res.ok || res.type === "opaque")) await cache.put(url, res); } catch (e) { /* 取れた分だけで成立させる */ }
+    // 核資産: ネットワークから取り直し（cache:"reload"）、全件成功が必須
+    try {
+      await Promise.all(CORE_URLS.map((url) => cache.add(new Request(url, { cache: "reload" }))));
+      // 自己点検: 核資産が全部そろっているか確認する
+      for (const url of CORE_URLS) {
+        const hit = await cache.match(url, { ignoreSearch: true });
+        if (!hit) throw new Error("precache incomplete: " + url);
+      }
+    } catch (e) {
+      // 中途半端な新キャッシュを残さず、install を失敗させる（旧状態のまま動かす）
+      await caches.delete(CACHE_VERSION);
+      throw e;
+    }
+    // 周辺資産: 1件の失敗で全体を止めない
+    await Promise.all(OPTIONAL_URLS.map(async (url) => {
+      try { await cache.add(new Request(url, { cache: "reload" })); } catch (e) { /* 取れた分だけ */ }
     }));
     await self.skipWaiting();
   })());
@@ -45,7 +56,13 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k !== CACHE_VERSION && (k.startsWith("tk-light-"))).map((k) => caches.delete(k)));
+    // テスト版専用の安全化: 削除対象は自分の系統「tk-lap2gps-」の旧版だけ。
+    // 本番（tk-v13gps-*）など他の tk- キャッシュには絶対に触れない（同一オリジン対策）。
+    await Promise.all(
+      keys
+        .filter((k) => k.startsWith("tk-lap2gps-") && k !== CACHE_VERSION)
+        .map((k) => caches.delete(k))
+    );
     await self.clients.claim();
   })());
 });
@@ -54,16 +71,15 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
 
-  // 画面遷移はネットワーク優先（更新を取り込みつつ、オフライン時はキャッシュで開く）
+  // 画面遷移はネットワーク優先（更新を取り込みつつ、オフライン時は自キャッシュで開く）
   if (req.mode === "navigate") {
     event.respondWith((async () => {
+      const cache = await caches.open(CACHE_VERSION);
       try {
         const fresh = await fetch(req);
-        const cache = await caches.open(CACHE_VERSION);
         cache.put("./index.html", fresh.clone());
         return fresh;
       } catch (e) {
-        const cache = await caches.open(CACHE_VERSION);
         const cached = await cache.match("./index.html", { ignoreSearch: true });
         if (cached) return cached;
         throw e;
@@ -72,7 +88,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // それ以外の資産（CDN・フォント等）はキャッシュ優先。なければ取得して保存する
+  // それ以外の資産は自キャッシュ優先。なければ取得して自キャッシュに保存する
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_VERSION);
     const cached = await cache.match(req, { ignoreSearch: true });
