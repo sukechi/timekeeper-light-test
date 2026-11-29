@@ -251,6 +251,12 @@
       return `${Math.floor(t / 60)}:${pad(t % 60)}`;
     }
 
+    // LAP2 km区間表示用: 累積距離(m)を km 表記にする（整数kmは「1」、端数は10m単位で丸めて最大2桁「1.5」「1.01」）
+    function formatKmLabel(m) {
+      if (!isFinite(m) || m < 0) return "";
+      return String(Math.round(m / 10) / 100);
+    }
+
     function parseInputDigits(str) {
       if (!str) return null;
       const clean = str.trim();
@@ -3235,6 +3241,15 @@
         } catch(_) { return []; }
       });
 
+      // LAP2 km区間表示トグル（デフォルトOFF、セッション内のみ保持）
+      const [lap2SegShow, setLap2SegShow] = useState(false);
+      // LAP2一覧は時系列順（上が古い・下が最新）なので、新規ラップ追加時は末尾へ自動スクロールする
+      const lap2ListRef = useRef(null);
+      useEffect(() => {
+        const el = lap2ListRef.current;
+        if (el) el.scrollTop = el.scrollHeight;
+      }, [customLaps2.length]);
+
       // LAP2系列も稼働状態の一部として保存する（本体の swState は App 側で保存）
       useEffect(() => {
         try { localStorage.setItem("tk_sw_laps2", JSON.stringify(customLaps2)); } catch(_) {}
@@ -3733,35 +3748,52 @@
             </div>
 
             <div className="flex-1 min-h-0 bg-card border border-blueCustom/30 rounded-xl overflow-hidden flex flex-col">
-              <div className="p-[4px_8px] border-b border-border/20 shrink-0">
+              <div className="p-[4px_8px] border-b border-border/20 shrink-0 flex items-center justify-between gap-1">
                 <div style={{ ...labelStyle, fontSize: 8, color: colors.blue }}>
                   LAP2 <span className="opacity-50 tracking-[1px] font-normal text-mutedCustom">ラップ差</span>
                 </div>
+                <button
+                  onClick={() => setLap2SegShow(v => !v)}
+                  className="shrink-0 font-sans text-[8px] tracking-[0.5px] px-1.5 py-[2px] rounded-[6px] border cursor-pointer active:scale-95"
+                  style={{
+                    color: lap2SegShow ? colors.cyan : colors.muted,
+                    borderColor: lap2SegShow ? colors.cyan + "88" : "rgba(255,255,255,0.18)",
+                    background: lap2SegShow ? colors.cyan + "22" : "transparent"
+                  }}
+                >
+                  km区間表示 {lap2SegShow ? "ON" : "OFF"}
+                </button>
               </div>
               {customLaps2.length === 0 ? (
                 <div className="flex-1 flex items-center justify-center text-grayCustom font-mono text-[10px] opacity-40 text-center px-2">
                   記録なし
                 </div>
               ) : (
-                <div className="flex-1 min-h-0 overflow-y-auto">
-                  {[...customLaps2].reverse().map((lap, idx) => {
+                <div ref={lap2ListRef} className="flex-1 min-h-0 overflow-y-auto">
+                  {customLaps2.map((lap, idx) => {
                     const isMin = customLaps2.length > 1 && lap.split === Math.min(...customLaps2.map(l => l.split));
                     const isMax = customLaps2.length > 1 && lap.split === Math.max(...customLaps2.map(l => l.split));
+                    // 時系列順（上が LAP1、下が最新ラップ）。前エントリは配列の1つ前。
+                    const prevLap2 = idx > 0 ? customLaps2[idx - 1] : null;
+                    const prevDist2 = prevLap2 && typeof prevLap2.distM === "number" ? prevLap2.distM : null;
                     // 区間ペース: 前エントリとの実測区間距離が取れている場合のみ「区間タイム÷区間距離」で算出する
-                    const origIdx2 = customLaps2.length - 1 - idx;
-                    const prevLap2 = origIdx2 > 0 ? customLaps2[origIdx2 - 1] : null;
                     const segDist2 = typeof lap.distM === "number"
-                      ? lap.distM - (prevLap2 && typeof prevLap2.distM === "number" ? prevLap2.distM : 0)
+                      ? lap.distM - (prevDist2 !== null ? prevDist2 : 0)
                       : null;
                     const paceStr2 = segDist2 !== null && segDist2 >= 50 && lap.split > 0
                       ? formatPace(lap.split / segDist2 * 1000)
                       : null;
+                    // km区間表示: 当該エントリの累積距離があり、かつ前エントリの累積距離も分かる場合のみ（先頭行は 0 起点）
+                    const segLabel2 = lap2SegShow && typeof lap.distM === "number" && (idx === 0 || prevDist2 !== null)
+                      ? `${formatKmLabel(idx === 0 ? 0 : prevDist2)}–${formatKmLabel(lap.distM)}km`
+                      : null;
                     return (
                       <div key={lap.id} className="p-[6px_8px] border-b border-border/10"
-                           style={{ background: idx === 0 ? colors.cardHover : 'transparent' }}>
+                           style={{ background: idx === customLaps2.length - 1 ? colors.cardHover : 'transparent' }}>
                         <div className="font-sans text-[9px] text-blueCustom mb-[1px]">
                           #{lap.num}
                           {lap.auto && <span className="text-cyanCustom ml-1">GPS自動</span>}
+                          {segLabel2 && <span className="text-mutedCustom ml-1">{segLabel2}</span>}
                         </div>
                         <div className="flex items-center gap-1">
                           <div className="flex-1 min-w-0 font-mono text-[24px] text-blueCustom tracking-[0.5px] opacity-90 leading-[1.05]">
@@ -4939,7 +4971,7 @@
                 onDoubleTap={() => setIsLandscape(true)}
                 blockUntilRef={blockClockUntilRef}
               />
-              <div className="text-[8px] leading-none pr-1" style={{ color: colors.muted }}>v13+GPS・LAP2</div>
+              <div className="text-[8px] leading-none pr-1" style={{ color: colors.muted }}>v13+GPS・LAP2 v2</div>
             </div>
           </div>
 
