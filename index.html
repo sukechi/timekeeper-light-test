@@ -1089,13 +1089,13 @@
               className="font-mono font-header-clock tracking-[0.5px] font-bold flex items-center justify-end"
               style={{ 
                 color: offsetMs !== 0 ? colors.amber : colors.white,
-                fontSize: 'clamp(32px, 9.2vw, 42px)'
+                fontSize: 'clamp(38px, 10.8vw, 50px)'
               }}
             >
               {pad(targetTime.getHours())}:{pad(targetTime.getMinutes())}:{pad(targetTime.getSeconds())}
-              {offsetMs !== 0 && <span className="text-[14px] ml-1 text-amberCustom">★</span>}
+              {offsetMs !== 0 && <span className="text-[16px] ml-1 text-amberCustom">★</span>}
             </div>
-            <div style={{ ...labelStyle, fontSize: 11, marginTop: 1 }}>
+            <div style={{ ...labelStyle, fontSize: 13, marginTop: 1 }}>
               {targetTime.toLocaleDateString("ja-JP", { month: "short", day: "numeric", weekday: "short" })}
             </div>
           </div>
@@ -2824,9 +2824,25 @@
           <div className="bg-card rounded-xl p-[8px_10px] border border-border shrink-0 no-drag">
             {/* 2秒盗みボタンは最下部の帯（右下）へ移動した（v12） */}
 
-            {/* 2. タイムショートカット */}
-            <div style={{ ...labelStyle, fontSize: 8, marginBottom: 4 }}>
-              プリセット <span className="opacity-40">長押しで編集</span>
+            {/* 2. タイムショートカット（見出し行の右端の細い空きスペースに、キューシート／タイマーセットの小型ボタンを並べる） */}
+            <div className="flex items-center justify-between" style={{ marginBottom: 4 }}>
+              <div style={{ ...labelStyle, fontSize: 8 }}>
+                プリセット <span className="opacity-40">長押しで編集</span>
+              </div>
+              <div className="flex gap-1 shrink-0">
+                <button
+                  onClick={openCueSheet}
+                  className="px-1.5 py-0.5 border border-dashed border-blueCustom/60 rounded-md text-blueCustom text-[9px] font-sans font-bold cursor-pointer bg-blueCustom/5 whitespace-nowrap"
+                >
+                  📷 キューシート
+                </button>
+                <button
+                  onClick={() => setSetModalOpen(true)}
+                  className="px-1.5 py-0.5 border border-dashed border-amberCustom/60 rounded-md text-amberCustom text-[9px] font-sans font-bold cursor-pointer bg-amberCustom/5 whitespace-nowrap"
+                >
+                  🗂 セット
+                </button>
+              </div>
             </div>
             <div className="flex gap-[4px] items-center overflow-x-auto pb-1 mb-1.5 no-scrollbar">
               {presets.map((p, idx) => {
@@ -2926,21 +2942,7 @@
               ))}
             </div>
 
-            {/* 6. キューシート読み取り */}
-            <button
-              onClick={openCueSheet}
-              className="mt-1.5 w-full py-2 border border-dashed border-blueCustom/60 rounded-lg text-blueCustom text-[11px] font-sans font-bold cursor-pointer bg-blueCustom/5"
-            >
-              📷 キューシート読み取り <span className="opacity-60 font-normal">写真からタイマーを一括作成</span>
-            </button>
-
-            {/* 7. タイマーセット保存・呼び出し */}
-            <button
-              onClick={() => setSetModalOpen(true)}
-              className="mt-1.5 w-full py-2 border border-dashed border-amberCustom/60 rounded-lg text-amberCustom text-[11px] font-sans font-bold cursor-pointer bg-amberCustom/5"
-            >
-              🗂 タイマーセット <span className="opacity-60 font-normal">今の並びを名前を付けて保存・呼び出し</span>
-            </button>
+            {/* 6+7. キューシート読み取り／タイマーセットのボタンは、プリセット見出し行の右端（小型ボタン）へ移設した */}
           </div>
 
           {/* 基準タイマー選択中インジケーター */}
@@ -5285,7 +5287,6 @@
                 onDoubleTap={() => setIsLandscape(true)}
                 blockUntilRef={blockClockUntilRef}
               />
-              <div className="text-[8px] leading-none pr-1" style={{ color: colors.muted }}>v13+GPS・LAP2 v3</div>
             </div>
           </div>
 
@@ -5348,6 +5349,10 @@
               boxSizing: "border-box"
             }}
           >
+            {/* 帯の左隅にバージョンラベルを小さく表示（帯の高さは変えない。スワイプ判定はゾーン内判定なのでラベル上からでも効く） */}
+            <div className="shrink-0 pl-2 flex items-center">
+              <div className="text-[8px] leading-none whitespace-nowrap" style={{ color: colors.muted }}>v13+GPS・LAP2 v3</div>
+            </div>
             <div className="flex-1 flex items-center justify-center">
               <div ref={tabStripInnerRef} className="flex items-center gap-[6px]">
               {tabItems.map(tab => {
