@@ -3956,39 +3956,7 @@
             )}
           </div>
 
-          {/* 操作ボタン列（LAP1ボタンの上の被りを解消） */}
-          <div className="flex gap-1.5 shrink-0">
-            <div className="flex-1">
-              <button
-                onClick={recordLap1}
-                disabled={!running && elapsed === 0}
-                className="w-full py-2 bg-card border border-border rounded-[10px] text-whiteCustom text-[11px] tracking-[1px] font-mono font-bold cursor-pointer leading-[1.2] disabled:opacity-40 active:scale-95"
-              >
-                <div>LAP1</div>
-                <div className="text-[8px] text-mutedCustom font-sans">{diffMode ? "差分" : "分割"}</div>
-              </button>
-            </div>
-
-            <button
-              onClick={toggleRun}
-              className="flex-[2] py-2 rounded-[10px] text-[#06060e] text-[13px] tracking-[2px] font-sans font-bold cursor-pointer border-none active:scale-95"
-              style={{
-                background: running ? colors.red : colors.green,
-                boxShadow: running ? `0 0 12px ${colors.redGlow}` : `0 0 12px ${colors.greenGlow}`
-              }}
-            >
-              {running ? "⏸ 停止" : elapsed > 0 ? "▶ 再開" : "▶ スタート"}
-            </button>
-
-            <button
-              onClick={recordLap2}
-              disabled={!running && elapsed === 0}
-              className="flex-1 py-2 bg-card border border-border rounded-[10px] text-blueCustom text-[11px] tracking-[1px] font-mono font-bold cursor-pointer leading-[1.2] disabled:opacity-40 active:scale-95"
-            >
-              <div>LAP2</div>
-              <div className="text-[8px] text-mutedCustom font-sans">累積</div>
-            </button>
-          </div>
+          {/* 操作ボタン列はSWタブ最下部（スワイプ帯のすぐ上）の操作バーへ移設済み。親指で押しやすい下部に集約する */}
 
           {/* GPS自動ラップの一覧（距離つきチップ列、新しい順） */}
           {gpsLaps.length > 0 && (
@@ -4130,6 +4098,40 @@
                 </div>
               )}
             </div>
+          </div>
+
+          {/* 操作バー（SWタブ最下部＝スワイプ帯のすぐ上）: 左=LAP1 / 中央=スタート・停止（一番大きく） / 右=LAP2。1行に収める */}
+          <div className="flex gap-1.5 shrink-0">
+            <div className="flex-1">
+              <button
+                onClick={recordLap1}
+                disabled={!running && elapsed === 0}
+                className="w-full py-3 bg-card border border-border rounded-[10px] text-whiteCustom text-[13px] tracking-[1px] font-mono font-bold cursor-pointer leading-[1.2] disabled:opacity-40 active:scale-95"
+              >
+                <div>LAP1</div>
+                <div className="text-[8px] text-mutedCustom font-sans">{diffMode ? "差分" : "分割"}</div>
+              </button>
+            </div>
+
+            <button
+              onClick={toggleRun}
+              className="flex-[2] py-3 rounded-[10px] text-[#06060e] text-[16px] tracking-[2px] font-sans font-bold cursor-pointer border-none active:scale-95"
+              style={{
+                background: running ? colors.red : colors.green,
+                boxShadow: running ? `0 0 12px ${colors.redGlow}` : `0 0 12px ${colors.greenGlow}`
+              }}
+            >
+              {running ? "⏸ 停止" : elapsed > 0 ? "▶ 再開" : "▶ スタート"}
+            </button>
+
+            <button
+              onClick={recordLap2}
+              disabled={!running && elapsed === 0}
+              className="flex-1 py-3 bg-card border border-border rounded-[10px] text-blueCustom text-[13px] tracking-[1px] font-mono font-bold cursor-pointer leading-[1.2] disabled:opacity-40 active:scale-95"
+            >
+              <div>LAP2</div>
+              <div className="text-[8px] text-mutedCustom font-sans">累積</div>
+            </button>
           </div>
         </div>
       );
@@ -5352,7 +5354,7 @@
           >
             {/* 帯の左隅にバージョンラベルを小さく表示（帯の高さは変えない。スワイプ判定はゾーン内判定なのでラベル上からでも効く） */}
             <div className="shrink-0 pl-2 flex items-center">
-              <div className="text-[8px] leading-none whitespace-nowrap" style={{ color: colors.muted }}>v13+GPS・LAP2 v4</div>
+              <div className="text-[8px] leading-none whitespace-nowrap" style={{ color: colors.muted }}>v13+GPS・LAP2 v5</div>
             </div>
             <div className="flex-1 flex items-center justify-center">
               <div ref={tabStripInnerRef} className="flex items-center gap-[6px]">
